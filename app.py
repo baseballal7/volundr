@@ -817,8 +817,8 @@ def api_collections(slug: str, kind: str | None = None, missing: int = 1):
     for k in ("mount", "pet", "toy"):
         rows = [r for r in cat if r["kind"] == k]
         # attainable = not other-faction, not flagged exclude-if-uncollected
+        # Forever flags every toy "hide until collected", so that flag is shown, not used to exclude
         att = [r for r in rows if not (r["faction"] and faction and r["faction"] != faction)
-               and not json.loads(r["flags"] or "{}").get("exclude_if_uncollected")
                and not json.loads(r["flags"] or "{}").get("missing_doc")]
         have = [r for r in rows if (k, r["id"]) in owned]
         have_att = [r for r in att if (k, r["id"]) in owned]
