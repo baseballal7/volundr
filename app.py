@@ -484,6 +484,7 @@ def ledger(slug: str, pslug: str) -> dict:
             "reagents": json.loads(u["reagents"]) if u.get("reagents") else (norm.get("reagents") or []),
             "changed": norm.get("changed", False), "changed_fields": norm.get("changed_fields", []), "new": norm.get("new", False),
             "required_level": norm.get("required_level"), "recipe_item": norm.get("recipe_item_name") or "",
+            "station": norm.get("station") or "",
             "ways": norm.get("ways", []), "classic_vendors": norm.get("classic_vendors", 0), "url": norm.get("url"),
             "speculation": bool(norm.get("speculation")), "speculation_reasons": norm.get("speculation_reasons", []),
             "sources": norm.get("sources", []), "fdb": bool(f),
@@ -496,9 +497,13 @@ def ledger(slug: str, pslug: str) -> dict:
     order = {"now": 0, "later": 1, "farm": 2, "unknown": 3, "known": 4}
     out.sort(key=lambda r: (order[r["group"]], r["req"] or 0, r["name"]))
     counts = {g: sum(1 for r in out if r["group"] == g) for g in order}
+    stations = {}
+    for r in out:
+        if r.get("station"):
+            stations[r["station"]] = stations.get(r["station"], 0) + 1
     return {
         "char": dict(ch, raw=None), "profession": pslug, "skill": skill, "max_skill": max_skill,
-        "tiers": cp, "counts": counts, "total": len(out), "known": len(known), "fdb_matched": matched,
+        "tiers": cp, "counts": counts, "stations": stations, "total": len(out), "known": len(known), "fdb_matched": matched,
         "fdb_total": len(fdb_rows), "fdb_fetched": float(fdb_fetched) if fdb_fetched else None,
         "fdb_extras": json.loads(meta_get(f"fdb_prof:{pslug}", "{}") or "{}"),
         "recipes": out,
@@ -528,7 +533,7 @@ def next_session(slug: str) -> dict:
                         offers.setdefault(rk, []).append((k, s, r, ps))
             elif r["group"] == "farm":
                 for s in r["sources"]:
-                    farm.append({"recipe": r["name"], "prof": ps, "type": s["type"], "kind": s.get("kind"), "name": s["name"],
+                    farm.append({"recipe": r["name"], "prof": ps, "station": r.get("station") or "", "type": s["type"], "kind": s.get("kind"), "name": s["name"],
                                  "zone": s.get("zone") or "", "x": s.get("x"), "y": s.get("y"), "spawns": s.get("spawns"),
                                  "map": s.get("map"), "points": s.get("points"),
                                  "levels": s.get("levels"), "zones": s.get("zones"), "drop_chance": s.get("drop_chance"),
@@ -562,7 +567,7 @@ def next_session(slug: str) -> dict:
             _, s, r, ps = os_[0]
             costs = [c for c in (s.get("extra_cost") or []) if isinstance(c, dict)]
             st["items"].append({"recipe": r["name"], "prof": ps, "price": s.get("price"), "limited": s.get("limited"),
-                                "skill": s.get("skill") or r["req"], "alternatives": len(offers[rk]) - 1,
+                                "skill": s.get("skill") or r["req"], "alternatives": len(offers[rk]) - 1, "station": r.get("station") or "",
                                 "costs": [{"name": c.get("name"), "amount": c.get("amount") or c.get("count")} for c in costs]})
             st["cost"] += s.get("price") or 0
             for c in costs:

@@ -74,6 +74,8 @@ tr:nth-child(even) td{background:rgba(255,255,255,.012)}
 .c-quest{color:#e7d3ff;border-color:rgba(188,140,255,.4);background:rgba(188,140,255,.08)}
 .c-fishing,.c-object,.c-unknown{color:var(--dim);border-color:var(--line-hi);background:rgba(255,255,255,.03)}
 .c-auto{color:#c7f2d1;border-color:rgba(78,194,106,.3);background:rgba(78,194,106,.06)}
+.c-station{color:#ffd9a8;border-color:rgba(255,138,61,.45);background:rgba(255,138,61,.1)}
+.c-station.common{color:var(--dim);border-color:var(--line-hi);background:rgba(255,255,255,.03)}
 .c-ok{color:#c7f2d1;border-color:rgba(78,194,106,.4);background:rgba(78,194,106,.08)}
 .c-warn{color:var(--amber);border-color:rgba(227,179,65,.36);background:rgba(227,179,65,.08)}
 .c-off{color:var(--faint);border-color:var(--line)}
@@ -226,16 +228,20 @@ async function charView(slug){loading('Opening the book');
         <div class="nums"><div><b>${p.known}</b>known</div><div><b>${missing(p)??'—'}</b>missing</div><div><b>${p.universe||'—'}</b>in game</div></div></div>`).join(''):
         `<div class="empty">${HEALTH.blizzard?'No professions on this character yet (or not synced since level 10)':'Professions need the Battle.net key'}</div>`}</div></div>`}catch(e){fail(e)}}
 
-let LED=null, LGROUP='now', LQ='';
+let LED=null, LGROUP='now', LQ='', LST='';
+const COMMON_STATIONS=new Set(['Cooking Fire']);
+const stationChip=s=>s?`<span class="chip c-station ${COMMON_STATIONS.has(s)?'common':''}" title="must be crafted next to a placed ${esc(s)}">needs ${esc(s)}</span>`:'';
 async function ledgerView(slug,ps,group){loading('Turning the pages');
-  try{LED=await api(`/char/${slug}/prof/${ps}`);LQ='';
+  try{LED=await api(`/char/${slug}/prof/${ps}`);LQ='';LST='';
     LGROUP=group||(GROUPS.map(g=>g[0]).find(g=>LED.counts[g]>0)||'all');
     const c=LED.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],[title(ps),'#/c/'+slug+'/p/'+ps,1],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones']]);
     V.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
       <h3 class="sec" style="margin-top:0">${esc(title(ps))} <span class="hint">${esc(c.display)} · skill <b class="sk">${LED.skill??'?'} / ${LED.max_skill??'?'}</b></span></h3>
       <span class="hint">${LED.total} recipes in game · ${LED.known} known · ForeverDB matched ${LED.fdb_matched}/${LED.total}${LED.fdb_fetched?' (sources '+ago(LED.fdb_fetched)+')':' (no ForeverDB data yet)'}</span></div>
       <div class="statrowx" id="groups"></div>
-      <div class="tabs"><input id="q" placeholder="filter recipes…" style="width:220px" oninput="LQ=this.value;renderRows()"><span class="hint" id="rowcount"></span></div>
+      <div class="tabs"><input id="q" placeholder="filter recipes…" style="width:220px" oninput="LQ=this.value;renderRows()">
+        ${Object.keys(LED.stations||{}).length?`<select id="st" onchange="LST=this.value;renderRows()"><option value="">any station</option><option value="-">no station needed</option>${Object.entries(LED.stations).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<option value="${esc(k)}">needs ${esc(k)} (${v})</option>`).join('')}</select>`:''}
+        <span class="hint" id="rowcount"></span></div>
       <div id="rows"></div></div>`;
     renderGroups();renderRows()}catch(e){fail(e)}}
 function renderGroups(){$('#groups').innerHTML=GROUPS.map(([g,l,t])=>`<div class="stat ${LGROUP===g?'on':''}" title="${esc(t)}" onclick="LGROUP='${g}';renderGroups();renderRows()"><b>${LED.counts[g]||0}</b><span>${esc(l)}</span></div>`).join('')+`<div class="stat ${LGROUP==='all'?'on':''}" onclick="LGROUP='all';renderGroups();renderRows()"><b>${LED.total}</b><span>All</span></div>`}
@@ -248,10 +254,10 @@ function srcChip(s){const z=s.zone?` · ${esc(s.zone)}${s.x!=null?` (${s.x}, ${s
   const tip=s.title?`${s.title}`:s.type;
   return `<span class="chip c-${esc(s.type)}" title="${esc(tip)}">${esc(label)}: ${esc(s.name||'?')}${lv}${z}${sp}${extra?' · '+extra:''}</span>${wayBtn(s.zone,s.x,s.y,s.name)}`}
 function sk(r){if(r.orange==null&&r.req==null)return '<span class="x">?</span>';return `<span class="sk"><span class="o">${r.orange??r.req??'?'}</span>${r.yellow?` <span class="y">${r.yellow}</span>`:''}${r.green?` <span class="g">${r.green}</span>`:''}${r.grey?` <span class="x">${r.grey}</span>`:''}</span>`}
-function renderRows(){const q=LQ.toLowerCase();const rows=LED.recipes.filter(r=>(LGROUP==='all'||r.group===LGROUP)&&(!q||(r.name+' '+(r.item_name||'')+' '+(r.category||'')).toLowerCase().includes(q)));
+function renderRows(){const q=LQ.toLowerCase();const rows=LED.recipes.filter(r=>(LGROUP==='all'||r.group===LGROUP)&&(!q||(r.name+' '+(r.item_name||'')+' '+(r.category||'')).toLowerCase().includes(q))&&(!LST||(LST==='-'?!r.station:r.station===LST)));
   $('#rowcount').textContent=rows.length+' shown';
   if(!rows.length){$('#rows').innerHTML=`<div class="empty">${LGROUP==='known'?'Nothing learned here yet':LGROUP==='unknown'?'Every missing recipe has a known source':'Nothing in this group'}</div>`;return}
-  $('#rows').innerHTML=`<table><thead><tr><th>Recipe</th><th>Skill</th><th>Category</th><th>Where / how</th><th class="r"></th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="row" onclick="toggle(${r.recipe_id})"><td><b>${esc(r.name)}</b>${r.item_name&&r.item_name!==r.name?`<div class="hint">${esc(r.item_name)}</div>`:''}${r.needs_rank?'<span class="chip c-warn">next rank</span>':''}${r.changed?'<span class="chip c-warn" title="changed in Forever">changed</span>':''}${r.new?'<span class="chip c-ok">new in Forever</span>':''}${r.speculation?`<span class="chip c-drop" title="${esc((r.speculation_reasons||[]).join(' '))}">may not be craftable</span>`:''}</td>
+  $('#rows').innerHTML=`<table><thead><tr><th>Recipe</th><th>Skill</th><th>Category</th><th>Where / how</th><th class="r"></th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="row" onclick="toggle(${r.recipe_id})"><td><b>${esc(r.name)}</b>${r.item_name&&r.item_name!==r.name?`<div class="hint">${esc(r.item_name)}</div>`:''}${stationChip(r.station)}${r.needs_rank?'<span class="chip c-warn">next rank</span>':''}${r.changed?'<span class="chip c-warn" title="changed in Forever">changed</span>':''}${r.new?'<span class="chip c-ok">new in Forever</span>':''}${r.speculation?`<span class="chip c-drop" title="${esc((r.speculation_reasons||[]).join(' '))}">may not be craftable</span>`:''}</td>
     <td>${sk(r)}</td><td class="hint">${esc(r.category||'')}${r.tier?`<div class="hint" style="font-size:11px">${esc(r.tier)}</div>`:''}</td>
     <td>${r.sources.length?r.sources.map(srcChip).join(''):(r.other_faction?'<span class="chip c-drop">other faction only</span>':r.fdb?`<span class="chip c-unknown">${r.recipe_item?'from '+esc(r.recipe_item)+', source not recorded yet':'no source listed'}</span>`:'<span class="chip c-unknown">not in ForeverDB</span>')}</td>
     <td class="r">${r.known?'<span class="chip c-ok">✓</span>':''}</td></tr><tr id="d${r.recipe_id}" style="display:none"><td colspan="5"><div class="detail">${r.reagents&&r.reagents.length?'<b>Reagents:</b> <div class="rg">'+r.reagents.map(x=>`<span class="r">${esc(x.qty||x.quantity||x.count||'')}× ${esc(x.name||(x.item&&x.item.name)||x.itemName||x.id||'?')}</span>`).join('')+'</div>':'<span class="hint">no reagent data</span>'}
@@ -264,10 +270,10 @@ async function nextView(slug){loading('Plotting the route');
     V.innerHTML=`<div class="card"><h3 class="sec" style="margin-top:0">Next session <span class="hint">everything learnable right now, grouped by who sells or teaches it</span></h3>
       <div class="statrowx"><div class="stat"><b>${n.stops.length}</b><span>stops</span></div><div class="stat"><b>${n.stops.reduce((a,s)=>a+s.items.length,0)}</b><span>recipes</span></div><div class="stat"><b style="font-size:18px">${n.total_cost?money(n.total_cost):'—'}</b><span>gold</span></div>${Object.entries(n.currency||{}).map(([k,v])=>`<div class="stat"><b style="font-size:18px">${v.toLocaleString()}</b><span>${esc(k)}</span></div>`).join('')}</div>
       ${n.stops.length?n.stops.map(s=>`<div class="stop"><h4>${wayBtn(s.zone,s.x,s.y,s.name)} ${esc(title(s.type))} · ${esc(s.name||'?')}${s.title?` <span class="hint" style="font-family:Inter;font-weight:400">${esc(s.title)}</span>`:''} <span class="hint">${esc(s.zone||'')}${s.x!=null?` (${s.x}, ${s.y})`:''}${s.seen?'':' · Classic data, unconfirmed'}${s.limited?' · limited stock':''}${s.cost?' · '+money(s.cost):''}${Object.entries(s.currency||{}).map(([k,v])=>' · '+v.toLocaleString()+' '+esc(k)).join('')}</span></h4>
-        <ul>${s.items.map(i=>`<li>${esc(i.recipe)} <span>(${esc(title(i.prof))}${i.skill?', skill '+i.skill:''}${i.price?', '+money(i.price):''}${(i.costs||[]).map(c=>', '+(c.amount||'')+' '+esc(c.name||'')).join('')}${i.limited?', limited':''}${i.alternatives?', +'+i.alternatives+' other NPC'+(i.alternatives>1?'s':''):''})</span></li>`).join('')}</ul></div>`).join(''):
+        <ul>${s.items.map(i=>`<li>${esc(i.recipe)} <span>(${esc(title(i.prof))}${i.skill?', skill '+i.skill:''}${i.price?', '+money(i.price):''}${(i.costs||[]).map(c=>', '+(c.amount||'')+' '+esc(c.name||'')).join('')}${i.limited?', limited':''}${i.alternatives?', +'+i.alternatives+' other NPC'+(i.alternatives>1?'s':''):''})</span>${i.station&&!COMMON_STATIONS.has(i.station)?' '+stationChip(i.station):''}</li>`).join('')}</ul></div>`).join(''):
         `<div class="empty">${n.professions.length?'Nothing learnable at your current skill — raise it, or check Farm it':'No professions synced'}</div>`}</div>
       <div class="card"><h3 class="sec" style="margin-top:0">Farm it <span class="hint">drops and quests, best odds first</span></h3>
-      ${n.farm.length?`<table><thead><tr><th>Recipe</th><th>Profession</th><th>Source</th><th class="r">Chance</th></tr></thead><tbody>${n.farm.map(f=>`<tr><td><b>${esc(f.recipe)}</b>${f.req?`<div class="hint">needs ${f.req}</div>`:''}</td><td class="hint">${esc(title(f.prof))}</td><td>${srcChip(f)}</td><td class="r">${f.chance!=null?esc(String(f.chance))+(/%/.test(String(f.chance))?'':'%'):''}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No farmable recipes listed</div>'}</div>`}catch(e){fail(e)}}
+      ${n.farm.length?`<table><thead><tr><th>Recipe</th><th>Profession</th><th>Source</th><th class="r">Chance</th></tr></thead><tbody>${n.farm.map(f=>`<tr><td><b>${esc(f.recipe)}</b>${f.station&&!COMMON_STATIONS.has(f.station)?' '+stationChip(f.station):''}${f.req?`<div class="hint">needs ${f.req}</div>`:''}</td><td class="hint">${esc(title(f.prof))}</td><td>${srcChip(f)}</td><td class="r">${f.chance!=null?esc(String(f.chance))+(/%/.test(String(f.chance))?'':'%'):''}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No farmable recipes listed</div>'}</div>`}catch(e){fail(e)}}
 
 async function zonesView(slug){loading('Unrolling the map');
   try{const n=await api('/char/'+slug+'/next');const c=n.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones',1]]);

@@ -152,6 +152,7 @@ def normalize_recipe(r: dict) -> dict:
         "yellow": _int(skill.get("yellow")), "green": _int(skill.get("green")), "grey": _int(skill.get("grey")),
         "learn_at": _int(src.get("learnAtSkill")),
         "required_level": _int(r.get("requiredLevel")),
+        "station": (r.get("needsNearby") or "") if isinstance(r.get("needsNearby"), str) else "",
         "category": cat.get("name") if isinstance(cat, dict) else str(cat or ""),
         "changed": bool(r.get("changedFromClassic")),
         "changed_fields": r.get("changedFromClassic") or [],
