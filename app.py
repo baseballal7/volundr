@@ -15,6 +15,7 @@ from pydantic import BaseModel
 import blizzard as bz
 import foreverdb as fdb
 import questie
+import colls
 
 DB = os.environ.get("VOLUNDR_DB", "/data/volundr.db")
 SYNC_HOURS = float(os.environ.get("VOLUNDR_SYNC_HOURS", "6"))
@@ -93,6 +94,11 @@ CREATE TABLE IF NOT EXISTS fdb_recipes(
 CREATE TABLE IF NOT EXISTS npc_locations(
   npc_id INT PRIMARY KEY, name TEXT, sub TEXT, min_lvl INT, max_lvl INT, area INT, zone TEXT, x REAL, y REAL,
   spawns INT, cluster INT, zones TEXT, points TEXT);
+CREATE TABLE IF NOT EXISTS catalog(
+  kind TEXT, id INT, name TEXT, slot TEXT, subclass TEXT, cls TEXT, faction TEXT, source_type TEXT, source TEXT,
+  flags TEXT, items TEXT, fetched REAL, PRIMARY KEY(kind, id));
+CREATE TABLE IF NOT EXISTS char_coll(slug TEXT, kind TEXT, id INT, name TEXT, extra TEXT, PRIMARY KEY(slug, kind, id));
+CREATE INDEX IF NOT EXISTS ix_catalog_kind ON catalog(kind, slot);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE INDEX IF NOT EXISTS ix_bnet_prof ON bnet_recipes(prof_slug);
 CREATE INDEX IF NOT EXISTS ix_fdb_prof ON fdb_recipes(prof_slug);
@@ -199,6 +205,11 @@ def sync_char(slug: str) -> dict:
                 "ruleset": (a.get("ruleset") or {}).get("name") if isinstance(a.get("ruleset"), dict) else a.get("ruleset"),
                 "avatar": (a.get("avatar") or {}).get("url"), "source": "armory", "raw": json.dumps(a)[:20000],
             }
+        if bz.configured():
+            try:
+                sync_collections(slug)
+            except Exception as e:  # noqa: BLE001
+                row["coll_error"] = str(e)[:200]
         row["display"] = f"{row['name']} {row['surname']}".strip() if row.get("name") else slug
         with db() as con:
             con.execute("""INSERT INTO chars(slug,name,surname,display,cls,race,level,guild,faction,ruleset,avatar,source,last_sync,last_error,raw)
@@ -290,6 +301,61 @@ def sync_fdb_profession(slug: str) -> dict:
     return {"profession": slug, "recipes": len(rows), "pages": res["pages"]}
 
 
+def sync_collections(slug: str) -> dict:
+    """Owned mounts/pets/toys/appearances for one character; registers any unseen ids in the catalogue."""
+    if not bz.configured():
+        return {"ok": False, "error": "no Battle.net client"}
+    rows = colls.owned_rows(bz, slug)
+    with db() as con:
+        con.execute("DELETE FROM char_coll WHERE slug=?", (slug,))
+        con.executemany("INSERT OR REPLACE INTO char_coll VALUES(?,?,?,?,?)", rows)
+        con.executemany("INSERT OR IGNORE INTO catalog(kind,id,name,slot) VALUES(?,?,?,?)",
+                        [(k, i, n, json.loads(x).get("slot")) for (_, k, i, n, x) in rows])
+    meta_set(f"coll_synced:{slug}", time.time())
+    return {"ok": True, "rows": len(rows)}
+
+
+def sync_catalog(detail_budget: int = 4000) -> dict:
+    """Universe ids for every kind (cheap), then entry documents for rows not yet fetched (resumable;
+    appearances are ~12k docs so each run takes a budget and the next run continues)."""
+    ns = _ns()
+    SYNC["detail"] = "catalogue: indexes"
+    with db() as con:
+        slots = sorted({r[0] for r in con.execute("SELECT DISTINCT slot FROM catalog WHERE kind='appearance' AND slot IS NOT NULL")}
+                       | set(colls.SLOT_LABEL.keys()))
+    rows = []
+    for kind in ("mount", "pet", "toy"):
+        rows += colls.catalog_ids(bz, ns, kind)
+    rows += colls.catalog_ids(bz, ns, "appearance", slots)
+    with db() as con:
+        con.executemany("INSERT OR IGNORE INTO catalog(kind,id,name,slot) VALUES(?,?,?,?)", rows)
+        con.executemany("UPDATE catalog SET name=COALESCE(name,?) WHERE kind=? AND id=?", [(n, k, i) for (k, i, n, _) in rows if n])
+        todo = [(r["kind"], r["id"]) for r in con.execute(
+            "SELECT kind,id FROM catalog WHERE fetched IS NULL ORDER BY CASE kind WHEN 'mount' THEN 0 WHEN 'pet' THEN 1 WHEN 'toy' THEN 2 ELSE 3 END, id")]
+    done = 0
+    for kind, cid in todo[:detail_budget]:
+        SYNC["detail"] = f"catalogue: {kind} details {done+1}/{min(len(todo), detail_budget)} (+{max(0, len(todo)-detail_budget)} later)"
+        try:
+            d = colls.detail(bz, ns, kind, cid)
+            with db() as con:
+                con.execute("""UPDATE catalog SET name=COALESCE(?,name), slot=COALESCE(?,slot), subclass=?, cls=?, faction=?, source_type=?, source=?,
+                               flags=?, items=?, fetched=? WHERE kind=? AND id=?""",
+                            (d.get("name"), d.get("slot"), d.get("subclass"), d.get("cls"), d.get("faction"), d.get("source_type"),
+                             d.get("source"), json.dumps(d.get("flags") or {}),
+                             json.dumps({"ids": d.get("items") or [], "names": d.get("item_names") or []}), time.time(), kind, cid))
+        except bz.BnetError as e:
+            if e.status == 404:
+                with db() as con:
+                    con.execute("UPDATE catalog SET fetched=?, flags=? WHERE kind=? AND id=?", (time.time(), json.dumps({"missing_doc": True}), kind, cid))
+            else:
+                SYNC["errors"].append(f"catalog {kind} {cid}: {e}")
+                time.sleep(1)
+        done += 1
+        time.sleep(0.04)
+    meta_set("catalog_synced", time.time())
+    return {"ids": len(rows), "details": done, "remaining": max(0, len(todo) - done)}
+
+
 def sync_questie() -> dict:
     """QuestieDB Forever NPC spawns -> npc_locations (drop sources get a zone and a /way)."""
     SYNC["detail"] = "QuestieDB: downloading NPC spawns"
@@ -337,6 +403,12 @@ def run_static_sync(prof_slugs: list[str] | None, force_fdb=False):
                     sync_fdb_profession(p["slug"])
                 except Exception as e:  # noqa: BLE001
                     SYNC["errors"].append(f"foreverdb {p['slug']}: {e}")
+        if bz.configured():
+            SYNC["phase"] = "catalogue"
+            try:
+                sync_catalog()
+            except Exception as e:  # noqa: BLE001
+                SYNC["errors"].append(f"catalog: {e}")
         last_q = float(meta_get("questie_fetched", 0) or 0)
         if force_fdb or time.time() - last_q > QUESTIE_TTL_DAYS * 86400:
             SYNC["phase"] = "questie"
@@ -629,7 +701,7 @@ def index():
 @app.get("/api/health")
 def health():
     with db() as con:
-        n = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("chars", "char_recipes", "bnet_recipes", "fdb_recipes", "npc_locations")}
+        n = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("chars", "char_recipes", "bnet_recipes", "fdb_recipes", "npc_locations", "catalog", "char_coll")}
     return {"ok": True, "version": VERSION, "blizzard": bz.configured(), "foreverdb": fdb.configured(), "maps": len(maps_index()["by_area"]), "creature_names": len(creature_names()),
             "static_ns": _ns(), "region": bz.REGION, "counts": n, "sync": SYNC}
 
@@ -718,6 +790,90 @@ def api_ledger(slug: str, pslug: str):
 @app.get("/api/char/{slug}/next")
 def api_next(slug: str):
     return next_session(slug)
+
+
+@app.get("/api/char/{slug}/collections")
+def api_collections(slug: str, kind: str | None = None, missing: int = 1):
+    """Completion per kind; per-slot for appearances (all + usable-by-class); missing lists on request."""
+    with db() as con:
+        ch = con.execute("SELECT * FROM chars WHERE slug=?", (slug,)).fetchone()
+        if not ch:
+            raise HTTPException(404, "unknown character")
+        owned = {(r["kind"], r["id"]) for r in con.execute("SELECT kind,id FROM char_coll WHERE slug=?", (slug,))}
+        cat = [dict(r) for r in con.execute("SELECT * FROM catalog")]
+        unfetched = {r["kind"]: r["n"] for r in con.execute("SELECT kind, COUNT(*) n FROM catalog WHERE fetched IS NULL GROUP BY kind")}
+        synced = meta_get(f"coll_synced:{slug}")
+    cls = ch["cls"] or ""
+    faction = (ch["faction"] or "").lower()
+    out = {"char": dict(ch, raw=None), "synced": float(synced) if synced else None, "unfetched": unfetched,
+           "catalog_synced": float(meta_get("catalog_synced", 0) or 0) or None, "kinds": {}}
+
+    def row(r):
+        fl = json.loads(r["flags"] or "{}")
+        it = json.loads(r["items"] or "{}")
+        return {"id": r["id"], "name": r["name"] or f"#{r['id']}", "slot": r["slot"], "subclass": r["subclass"], "faction": r["faction"] or "",
+                "source_type": r["source_type"], "source": r["source"], "flags": fl, "items": it.get("names") or [], "item_ids": it.get("ids") or []}
+
+    for k in ("mount", "pet", "toy"):
+        rows = [r for r in cat if r["kind"] == k]
+        # attainable = not other-faction, not flagged exclude-if-uncollected
+        att = [r for r in rows if not (r["faction"] and faction and r["faction"] != faction)
+               and not json.loads(r["flags"] or "{}").get("exclude_if_uncollected")
+               and not json.loads(r["flags"] or "{}").get("missing_doc")]
+        have = [r for r in rows if (k, r["id"]) in owned]
+        have_att = [r for r in att if (k, r["id"]) in owned]
+        entry = {"owned": len(have), "total": len(rows), "attainable": len(att), "owned_attainable": len(have_att),
+                 "pct": round(100 * len(have_att) / len(att), 1) if att else 0}
+        if missing and (not kind or kind == k):
+            entry["missing"] = sorted([row(r) for r in att if (k, r["id"]) not in owned], key=lambda x: x["name"])
+            entry["owned_list"] = sorted([row(r) for r in have], key=lambda x: x["name"])
+        out["kinds"][k] = entry
+
+    # appearances: per slot, all vs usable by this class
+    ap = [r for r in cat if r["kind"] == "appearance"]
+    slots = {}
+    for r in ap:
+        sl = r["slot"] or "?"
+        s = slots.setdefault(sl, {"slot": sl, "label": colls.SLOT_LABEL.get(sl, sl), "total": 0, "owned": 0, "usable": 0, "owned_usable": 0, "unnamed": 0})
+        is_owned = ("appearance", r["id"]) in owned
+        us = colls.usable(cls, sl, r["subclass"] or "") if r["fetched"] else True
+        s["total"] += 1
+        s["owned"] += is_owned
+        s["usable"] += us
+        s["owned_usable"] += (us and is_owned)
+        s["unnamed"] += (not r["fetched"])
+    for s in slots.values():
+        s["pct"] = round(100 * s["owned_usable"] / s["usable"], 1) if s["usable"] else 0
+        s["pct_all"] = round(100 * s["owned"] / s["total"], 1) if s["total"] else 0
+    tot_u = sum(s["usable"] for s in slots.values())
+    tot_ou = sum(s["owned_usable"] for s in slots.values())
+    entry = {"owned": sum(s["owned"] for s in slots.values()), "total": len(ap), "attainable": tot_u, "owned_attainable": tot_ou,
+             "pct": round(100 * tot_ou / tot_u, 1) if tot_u else 0,
+             "slots": sorted(slots.values(), key=lambda s: -s["usable"])}
+    if missing and kind and kind.startswith("appearance"):
+        sl = kind.split(":", 1)[1] if ":" in kind else None
+        entry["missing"] = sorted([dict(row(r), usable=colls.usable(cls, r["slot"] or "", r["subclass"] or ""))
+                                   for r in ap if ("appearance", r["id"]) not in owned and (not sl or r["slot"] == sl) and r["fetched"]],
+                                  key=lambda x: (not x["usable"], x["subclass"] or "", x["name"]))
+    out["kinds"]["appearance"] = entry
+    return out
+
+
+@app.post("/api/sync/collections/{slug}")
+def api_sync_collections(slug: str):
+    res = sync_collections(slug)
+    if res.get("ok") and not SYNC["running"]:
+        def run():
+            SYNC.update(running=True, phase="catalogue", detail="", started=time.time(), errors=[])
+            try:
+                sync_catalog()
+            except Exception as e:  # noqa: BLE001
+                SYNC["errors"].append(f"catalog: {e}")
+            finally:
+                SYNC.update(running=False, phase="done", done=time.time())
+        threading.Thread(target=run, daemon=True).start()
+        res["catalog_started"] = True
+    return res
 
 
 @app.get("/api/probe")

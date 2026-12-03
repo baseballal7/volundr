@@ -127,6 +127,14 @@ footer a{color:var(--gold)}
 #lightbox .mapwrap{max-width:min(96vw,calc(94vh * 1.5));width:100%;margin:0;cursor:zoom-out;box-shadow:0 40px 120px -20px rgba(0,0,0,.9)}
 #lightbox .mapwrap .cap{font-size:13px;padding:8px 14px}
 #lightbox .hintx{position:fixed;top:14px;right:18px;color:var(--faint);font-family:var(--mono);font-size:11px}
+.score{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
+.score .tile{cursor:pointer}
+.score .pct{font-family:var(--deco);font-weight:900;font-size:30px;line-height:1.1;background:linear-gradient(180deg,var(--gold-hi),var(--gold) 58%,var(--gold-lo));-webkit-background-clip:text;background-clip:text;color:transparent}
+.score .sub{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:4px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 18px;margin-top:10px}
+.slotrow{cursor:pointer;padding:4px 6px;border-radius:8px}.slotrow:hover{background:rgba(255,255,255,.03)}.slotrow.on{background:rgba(201,162,39,.08)}
+.slotrow .l{display:flex;justify-content:space-between;font-size:12px}.slotrow .l b{font-family:var(--mono);font-weight:500;color:var(--dim)}
+.c-src{color:#9fd9ff;border-color:rgba(76,196,224,.4);background:rgba(76,196,224,.08)}
 .stop{border-left:3px solid var(--gold-lo);padding-left:12px;margin:12px 0}
 .stop h4{font-family:var(--disp);font-size:13px;letter-spacing:.06em;color:var(--gold-hi)}
 .stop ul{margin:4px 0 0 0;padding-left:18px;font-size:12.5px}
@@ -214,7 +222,7 @@ async function syncStatic(){try{const r=await post('/sync/static');alert(r.start
 async function syncChar(slug){loading('Asking the Armory');try{await post('/sync/char/'+slug);await health();charView(slug)}catch(e){fail(e)}}
 
 async function charView(slug){loading('Opening the book');
-  try{const c=await api('/char/'+slug);nav([['Characters','#/'],[c.display||slug,'#/c/'+slug,1],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones']]);
+  try{const c=await api('/char/'+slug);nav([['Characters','#/'],[c.display||slug,'#/c/'+slug,1],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones'],['Collections','#/c/'+slug+'/coll']]);
     const missing=p=>p.universe?Math.max(0,p.universe-p.known):null;
     V.innerHTML=`<div class="saga"><div class="avatar" style="${c.avatar?`background-image:url('${esc(c.avatar)}')`:''}"></div>
       <div><div class="eyebrow">${esc(c.ruleset||'Forever')}${c.faction?' · '+esc(title(c.faction)):''}</div><div class="pname">${esc(c.display||slug)}</div>
@@ -234,7 +242,7 @@ const stationChip=s=>s?`<span class="chip c-station ${COMMON_STATIONS.has(s)?'co
 async function ledgerView(slug,ps,group){loading('Turning the pages');
   try{LED=await api(`/char/${slug}/prof/${ps}`);LQ='';LST='';
     LGROUP=group||(GROUPS.map(g=>g[0]).find(g=>LED.counts[g]>0)||'all');
-    const c=LED.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],[title(ps),'#/c/'+slug+'/p/'+ps,1],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones']]);
+    const c=LED.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],[title(ps),'#/c/'+slug+'/p/'+ps,1],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones'],['Collections','#/c/'+slug+'/coll']]);
     V.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
       <h3 class="sec" style="margin-top:0">${esc(title(ps))} <span class="hint">${esc(c.display)} · skill <b class="sk">${LED.skill??'?'} / ${LED.max_skill??'?'}</b></span></h3>
       <span class="hint">${LED.total} recipes in game · ${LED.known} known · ForeverDB matched ${LED.fdb_matched}/${LED.total}${LED.fdb_fetched?' (sources '+ago(LED.fdb_fetched)+')':' (no ForeverDB data yet)'}</span></div>
@@ -266,7 +274,7 @@ function renderRows(){const q=LQ.toLowerCase();const rows=LED.recipes.filter(r=>
 function toggle(id){const d=document.getElementById('d'+id);d.style.display=d.style.display==='none'?'':'none'}
 
 async function nextView(slug){loading('Plotting the route');
-  try{const n=await api('/char/'+slug+'/next');const c=n.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next',1],['By zone','#/c/'+slug+'/zones']]);
+  try{const n=await api('/char/'+slug+'/next');const c=n.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next',1],['By zone','#/c/'+slug+'/zones'],['Collections','#/c/'+slug+'/coll']]);
     V.innerHTML=`<div class="card"><h3 class="sec" style="margin-top:0">Next session <span class="hint">everything learnable right now, grouped by who sells or teaches it</span></h3>
       <div class="statrowx"><div class="stat"><b>${n.stops.length}</b><span>stops</span></div><div class="stat"><b>${n.stops.reduce((a,s)=>a+s.items.length,0)}</b><span>recipes</span></div><div class="stat"><b style="font-size:18px">${n.total_cost?money(n.total_cost):'—'}</b><span>gold</span></div>${Object.entries(n.currency||{}).map(([k,v])=>`<div class="stat"><b style="font-size:18px">${v.toLocaleString()}</b><span>${esc(k)}</span></div>`).join('')}</div>
       ${n.stops.length?n.stops.map(s=>`<div class="stop"><h4>${wayBtn(s.zone,s.x,s.y,s.name)} ${esc(title(s.type))} · ${esc(s.name||'?')}${s.title?` <span class="hint" style="font-family:Inter;font-weight:400">${esc(s.title)}</span>`:''} <span class="hint">${esc(s.zone||'')}${s.x!=null?` (${s.x}, ${s.y})`:''}${s.seen?'':' · Classic data, unconfirmed'}${s.limited?' · limited stock':''}${s.cost?' · '+money(s.cost):''}${Object.entries(s.currency||{}).map(([k,v])=>' · '+v.toLocaleString()+' '+esc(k)).join('')}</span></h4>
@@ -276,7 +284,7 @@ async function nextView(slug){loading('Plotting the route');
       ${n.farm.length?`<table><thead><tr><th>Recipe</th><th>Profession</th><th>Source</th><th class="r">Chance</th></tr></thead><tbody>${n.farm.map(f=>`<tr><td><b>${esc(f.recipe)}</b>${f.station&&!COMMON_STATIONS.has(f.station)?' '+stationChip(f.station):''}${f.req?`<div class="hint">needs ${f.req}</div>`:''}</td><td class="hint">${esc(title(f.prof))}</td><td>${srcChip(f)}</td><td class="r">${f.chance!=null?esc(String(f.chance))+(/%/.test(String(f.chance))?'':'%'):''}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No farmable recipes listed</div>'}</div>`}catch(e){fail(e)}}
 
 async function zonesView(slug){loading('Unrolling the map');
-  try{const n=await api('/char/'+slug+'/next');const c=n.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones',1]]);
+  try{const n=await api('/char/'+slug+'/next');const c=n.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones',1],['Collections','#/c/'+slug+'/coll']]);
     const zs=(n.zones||[]);
     V.innerHTML=`<div class="card"><h3 class="sec" style="margin-top:0">By zone <span class="hint">every trainer, vendor and farm target with a waypoint, grouped by where you'd stand</span></h3>
       <div class="hint" style="margin-top:4px">⌖ copies a TomTom <code>/way</code> line. "All" copies one line per waypoint for the zone — paste them one at a time.</div></div>`+
@@ -289,12 +297,45 @@ async function zonesView(slug){loading('Unrolling the map');
         ${z.farm.map(f=>`<div class="stop" style="border-left-color:rgba(248,81,73,.5)"><h4>${wayBtn(z.zone,f.x,f.y,f.name)} ${esc(f.kind==='object'?'Object':f.kind==='world drop'?'World drop':title(f.type))} · ${esc(f.name)} <span class="hint">${f.levels?`lvl ${f.levels[0]}–${f.levels[1]} · `:''}${f.x!=null?`(${f.x}, ${f.y})`:''}${f.spawns?` · ${f.spawns} spawns`:''}${(f.zones||[]).length>1?' · also '+esc(f.zones.filter(zz=>zz.zone!==z.zone).map(zz=>zz.zone).join(', ')):''}</span></h4>
           <ul>${f.recipes.map(r=>`<li>${esc(r.recipe)} <span>(${esc(title(r.prof))}${r.chance!=null?', '+esc(String(r.chance))+'%':''}${r.req?', needs '+r.req:''})</span></li>`).join('')}</ul></div>`).join('')}</div>`}).join(''):'<div class="empty">Nothing with a location yet</div>')}catch(e){fail(e)}}
 
+let COLL=null, CKIND='overview', CSLOT=null, CQ='', CUSABLE=true, CSHOWOWNED=false;
+const KLABEL={mount:'Mounts',pet:'Pets',toy:'Toys',appearance:'Appearances'};
+async function collView(slug,kind){loading('Opening the vault');
+  try{COLL=await api('/char/'+slug+'/collections?missing=0');CKIND=kind||'overview';CSLOT=null;CQ='';
+    const c=COLL.char;nav([['Characters','#/'],[c.display||slug,'#/c/'+slug],['Next session','#/c/'+slug+'/next'],['By zone','#/c/'+slug+'/zones'],['Collections','#/c/'+slug+'/coll',1]]);
+    const k=COLL.kinds;const unf=Object.values(COLL.unfetched||{}).reduce((a,b)=>a+b,0);
+    V.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px">
+      <h3 class="sec" style="margin-top:0">Collections <span class="hint">${esc(c.display)} · completion against everything obtainable in Forever${c.cls?' for a '+esc(c.cls):''}</span></h3>
+      <span class="hint">${COLL.synced?'synced '+ago(COLL.synced):'not synced yet'} <button class="btn" style="margin-left:8px;padding:4px 10px" onclick="syncColl('${slug}')">Sync now</button></span></div>
+      ${unf?`<div class="hint" style="margin-top:6px">catalogue still naming ${unf.toLocaleString()} entries in the background; scores are already exact, names and armour types fill in as it goes</div>`:''}
+      <div class="score">${['mount','pet','toy','appearance'].map(x=>`<div class="tile" onclick="location.hash='#/c/${slug}/coll/${x}'"><h4>${KLABEL[x]}</h4><div class="pct">${k[x].pct}%</div><div class="bar"><i style="width:${k[x].pct}%"></i></div><div class="sub">${k[x].owned_attainable} / ${k[x].attainable} ${x==='appearance'?'usable':'attainable'}${k[x].total!==k[x].attainable?' · '+k[x].owned+' / '+k[x].total+' of all':''}</div></div>`).join('')}</div></div>
+      <div class="tabs">${['overview','mount','pet','toy','appearance'].map(x=>`<a class="tab ${CKIND===x?'on':''}" href="#/c/${slug}/coll${x==='overview'?'':'/'+x}" style="text-decoration:none">${x==='overview'?'Overview':KLABEL[x]}</a>`).join('')}</div>
+      <div id="collbody"></div>`;
+    if(CKIND==='overview')renderOverview(slug);else if(CKIND==='appearance')renderAppearances(slug);else renderKind(slug,CKIND)}catch(e){fail(e)}}
+function renderOverview(slug){const k=COLL.kinds;const ap=k.appearance;
+  $('#collbody').innerHTML=`<div class="card"><h3 class="sec" style="margin-top:0">Appearances by slot <span class="hint">usable by your class · click a slot for the missing list</span></h3>
+    <div class="slots">${ap.slots.map(s=>`<div class="slotrow" onclick="location.hash='#/c/${slug}/coll/appearance';CSLOT='${s.slot}'"><div class="l"><span>${esc(s.label)}</span><b>${s.owned_usable} / ${s.usable} · ${s.pct}%</b></div><div class="bar"><i style="width:${s.pct}%"></i></div></div>`).join('')}</div></div>
+    <div class="card"><h3 class="sec" style="margin-top:0">How the score works</h3><div class="hint" style="margin-top:6px">Mounts, pets and toys count everything in the Forever catalogue minus other-faction entries and entries Blizzard flags as hidden until collected. Appearances count only slots and armour types your class can wear or wield; the "of all" figure is the raw catalogue. Sources come from Blizzard where it gives them; where it doesn't, the ForeverDB link on an entry is the next stop.</div></div>`}
+async function renderKind(slug,k){$('#collbody').innerHTML='<div class="loadwrap"><div class="lmsg">Counting</div><div class="loadbar"></div></div>';
+  const d=await api(`/char/${slug}/collections?kind=${k}`);const e=d.kinds[k];const list=CSHOWOWNED?e.owned_list:e.missing;const q=CQ.toLowerCase();
+  const rows=list.filter(r=>!q||(r.name+' '+(r.source||'')+' '+(r.subclass||'')).toLowerCase().includes(q));
+  $('#collbody').innerHTML=`<div class="card"><div class="tabs"><input placeholder="filter…" value="${esc(CQ)}" style="width:220px" oninput="CQ=this.value;renderKind('${slug}','${k}')">
+    <button class="tab ${CSHOWOWNED?'':'on'}" onclick="CSHOWOWNED=false;renderKind('${slug}','${k}')">Missing <b>${e.missing.length}</b></button><button class="tab ${CSHOWOWNED?'on':''}" onclick="CSHOWOWNED=true;renderKind('${slug}','${k}')">Owned <b>${e.owned_list.length}</b></button><span class="hint">${rows.length} shown</span></div>
+    ${rows.length?`<table><thead><tr><th>${KLABEL[k].slice(0,-1)}</th><th>Type</th><th>Source</th><th>Notes</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b></td><td class="hint">${esc(r.subclass||'')}</td><td>${r.source?`<span class="chip c-src">${esc(r.source_type||'')}${r.source_type&&r.source_type.toLowerCase()!==(r.source||'').toLowerCase()?': '+esc(r.source):''}</span>`:'<span class="chip c-unknown">not in Blizzard data</span>'}</td><td class="hint">${r.faction?esc(title(r.faction))+' only':''}${r.flags&&r.flags.tradable?' · tradable':''}${r.flags&&r.flags.capturable?' · capturable':''}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing here</div>'}</div>`}
+async function renderAppearances(slug){const ap=COLL.kinds.appearance;
+  $('#collbody').innerHTML=`<div class="card"><div class="slots" id="slotpick">${ap.slots.map(s=>`<div class="slotrow ${CSLOT===s.slot?'on':''}" onclick="CSLOT='${s.slot}';renderAppearances('${slug}')"><div class="l"><span>${esc(s.label)}</span><b>${s.owned_usable} / ${s.usable} · ${s.pct}%</b></div><div class="bar"><i style="width:${s.pct}%"></i></div></div>`).join('')}</div></div><div id="slotlist">${CSLOT?'<div class="loadwrap"><div class="lmsg">Fetching</div><div class="loadbar"></div></div>':'<div class="empty">Pick a slot</div>'}</div>`;
+  if(!CSLOT)return;const d=await api(`/char/${slug}/collections?kind=appearance:${CSLOT}`);const e=d.kinds.appearance;const q=CQ.toLowerCase();
+  const rows=e.missing.filter(r=>(!CUSABLE||r.usable)&&(!q||(r.name+' '+(r.subclass||'')+' '+r.items.join(' ')).toLowerCase().includes(q)));
+  const sl=ap.slots.find(x=>x.slot===CSLOT)||{};
+  $('#slotlist').innerHTML=`<div class="card"><div class="tabs"><input placeholder="filter…" value="${esc(CQ)}" style="width:220px" oninput="CQ=this.value;renderAppearances('${slug}')"><button class="tab ${CUSABLE?'on':''}" onclick="CUSABLE=!CUSABLE;renderAppearances('${slug}')">usable by ${esc(COLL.char.cls||'class')} only</button><span class="hint">${rows.length} missing shown${sl.unnamed?' · '+sl.unnamed+' not named yet':''}</span></div>
+    ${rows.length?`<table><thead><tr><th>Appearance</th><th>Armour / weapon</th><th>Items with this look</th></tr></thead><tbody>${rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${r.usable?'':' <span class="chip c-off">not usable</span>'}</td><td class="hint">${esc(r.subclass||'')}</td><td class="hint">${r.items.length>1?esc(r.items.slice(0,4).join(', '))+(r.items.length>4?' +'+(r.items.length-4):''):''}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing missing in this slot (that is named yet)</div>'}</div>`}
+async function syncColl(slug){try{const r=await post('/sync/collections/'+slug);toast(r.ok?'collections synced'+(r.catalog_started?' · catalogue crawl started':''):(r.error||'sync failed'));collView(slug,CKIND)}catch(e){toast(e.message)}}
+
 async function probeView(){nav([['Characters','#/'],['Probe','#/probe',1]]);loading('Knocking on Blizzard\'s door');
   try{const p=await api('/probe');V.innerHTML=`<div class="card"><h3 class="sec" style="margin-top:0">Endpoint probe <span class="hint">the Forever API is community-documented; this is what answers today</span></h3><pre style="font-family:var(--mono);font-size:12px;white-space:pre-wrap;margin-top:10px">${esc(JSON.stringify(p,null,2))}</pre></div>`}catch(e){fail(e)}}
 
-async function route(){const h=location.hash||'#/';await health();const m=h.match(/^#\/c\/([^/]+)(?:\/(p)\/([^/]+)|\/(next)|\/(zones))?/);
+async function route(){const h=location.hash||'#/';await health();const m=h.match(/^#\/c\/([^/]+)(?:\/(p)\/([^/]+)|\/(next)|\/(zones)|\/(coll)(?:\/([a-z]+))?)?/);
   if(h==='#/probe')return probeView();
-  if(m){if(m[2])return ledgerView(m[1],m[3]);if(m[4])return nextView(m[1]);if(m[5])return zonesView(m[1]);return charView(m[1])}
+  if(m){if(m[2])return ledgerView(m[1],m[3]);if(m[4])return nextView(m[1]);if(m[5])return zonesView(m[1]);if(m[6])return collView(m[1],m[7]);return charView(m[1])}
   return home()}
 window.addEventListener('hashchange',route);route();
 setInterval(()=>{if(HEALTH&&HEALTH.sync&&HEALTH.sync.running)health()},5000);
