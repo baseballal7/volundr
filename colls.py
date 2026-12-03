@@ -41,15 +41,21 @@ def usable(cls: str, slot: str, subclass: str) -> bool:
     """Can this class wear/wield an appearance of this slot + subclass? Unknown classes/slots -> True."""
     if not cls or cls not in ARMOR:
         return True
+    W = WEAPONS[cls]
+    # slot-level gates first, so an entry with no subclass on record can't sneak through
+    if slot == "SHIELD":
+        return "Shield" in W
+    if slot in ("RANGED", "AMMO", "QUIVER"):
+        return bool({"Bow", "Gun", "Crossbow"} & W)
+    if slot == "THROWN":
+        return "Thrown" in W
     if slot in ANY_SLOTS or subclass in ("Cosmetic", "Miscellaneous", ""):
         return True
     if slot in ARMOR_SLOTS:
         return subclass in ARMOR[cls]
-    if slot == "SHIELD":
-        return "Shield" in WEAPONS[cls]
-    if slot in ("BAG", "AMMO", "QUIVER"):
-        return subclass in ("Bag", "Quiver", "Ammo Pouch") or True
-    return subclass in WEAPONS[cls] or subclass in ("Fishing Pole",)
+    if slot == "BAG":
+        return True
+    return subclass in W or subclass in ("Fishing Pole",)
 
 
 # ---- owned ----------------------------------------------------------------
